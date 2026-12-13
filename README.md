@@ -55,22 +55,45 @@ The signup form has an unchecked box: “Would you like to receive emails about 
 
 Open `/sign`, put the final public URL in the box, and print. The QR code is generated on the server (high error correction) and points at that URL. The toolbar is hidden on paper.
 
-## Persistence and Render
+## Persistence
 
-SQLite lives at `DB_PATH` (default `data/queue.sqlite`). The free Render web service in `render.yaml` uses that file on the instance disk.
+Without `DATABASE_URL`, the queue is a SQLite file at `DB_PATH` (default `data/queue.sqlite`). That is the local and test setup: no database to install.
 
-That disk is ephemeral, and a free service sleeps after about 15 minutes of quiet. A restart or a fresh boot **clears the line and the email list**. Do not restart the service during the event. Export the CSV before **Reset queue**, and again at the end of the night if you need the addresses. This repo does not sign up for Render or any other host.
+With `DATABASE_URL`, the app uses PostgreSQL (`pg`, pool of 5) and creates the tables on startup. Queue status, the ride timer, the ticket counter, every ticket (including `emailOptIn` and `email`), and skipped parties all live in that database, so a restart keeps the line. SSL is on only when the URL has `sslmode=require` (or `verify-ca` / `verify-full`), or when `PGSSLMODE=require` or `DATABASE_SSL=true`. Render’s internal URL has none of those, so the private network stays unencrypted. An external URL with `sslmode=require` turns TLS on.
 
-Other settings:
+## Render
+
+`render.yaml` is a free web service plus a free Postgres database in Oregon. Sync the blueprint from the repo. Render wires `DATABASE_URL` from the database’s internal connection string.
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm ci --include=dev && npm run build` |
+| Start command | `npm start` |
+| Health check | `GET /api/health` (also `GET /health`) |
+| Bind | `0.0.0.0` and `process.env.PORT` |
+
+Environment variables:
+
+| Variable | On Render | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | from the Postgres `connectionString` | Turns on Postgres. Leave unset for SQLite. |
+| `VOLUNTEER_PIN` | set in the dashboard; app default `1225` | Volunteer desk |
+| `RIDE_MINUTES` | `10` | Ride length and wait estimates |
+| `PORT` | set by Render | HTTP port |
+| `DB_PATH` | unused when `DATABASE_URL` is set | SQLite file for local dev |
+| `DATABASE_SSL` | leave unset on Render | `true` forces TLS |
+| `PGSSLMODE` | leave unset on Render | `require` forces TLS |
+
+`GET /api/health` returns `200` with `{ "ok": true, "database": "postgres" }` when the database answers, and `503` when it does not. A free web service still sleeps after about 15 minutes of quiet. The first request wakes it; the line is still in Postgres. Export the CSV before **Reset queue**.
+
+Other local settings:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP port |
 | `VOLUNTEER_PIN` | `1225` | Volunteer desk |
-| `DB_PATH` | `data/queue.sqlite` | SQLite file |
+| `DB_PATH` | `data/queue.sqlite` | SQLite file when `DATABASE_URL` is unset |
 | `RIDE_MINUTES` | `10` | Ride length used for the timer and wait estimates |
-
-Health check: `GET /api/health`.
 
 ## Tests
 

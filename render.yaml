@@ -1,7 +1,12 @@
 # Camp Hargis Christmas Carriage Ride queue.
-# Free web service: spins down after about 15 minutes without traffic,
-# and the disk is ephemeral. Do not restart the service during the event
-# or the SQLite queue file is lost. See README.
+# Free web service plus free Postgres. The internal DATABASE_URL does not use TLS.
+# A free web service still sleeps after about 15 minutes without traffic; the line
+# itself survives that sleep because it lives in Postgres.
+databases:
+  - name: camp-hargis-carriage-db
+    plan: free
+    region: oregon
+
 services:
   - type: web
     name: camp-hargis-carriage-queue
@@ -14,9 +19,11 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22.14.0"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: camp-hargis-carriage-db
+          property: connectionString
       - key: VOLUNTEER_PIN
         sync: false
-      - key: DB_PATH
-        value: data/queue.sqlite
       - key: RIDE_MINUTES
         value: "10"

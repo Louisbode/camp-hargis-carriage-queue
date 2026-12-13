@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import QRCode from "qrcode";
-import { QueueDb } from "./db.js";
 import { HttpError } from "./errors.js";
+import { openStore } from "./open-store.js";
 import { createQueue, type QueueService } from "./queue.js";
 import type { QueueStatus } from "./shared/types.js";
 
@@ -26,13 +26,10 @@ const PAGE_FILES: Record<string, string> = {
 
 export interface AppOptions {
   dbPath?: string;
+  databaseUrl?: string;
   pin?: string;
   now?: () => number;
   rideMs?: number;
-}
-
-function defaultDbPath(): string {
-  return process.env.DB_PATH?.trim() || path.join(process.cwd(), "data", "queue.sqlite");
 }
 
 function pinFromEnv(override?: string): string {
@@ -158,8 +155,11 @@ function ticketNumber(value: string | null): number | null {
   return ticket;
 }
 
-export function createApp(options: AppOptions = {}) {
-  const db = new QueueDb(options.dbPath ?? defaultDbPath());
+export async function createApp(options: AppOptions = {}) {
+  const db = await openStore({
+    dbPath: options.dbPath,
+    databaseUrl: options.databaseUrl,
+  });
   const listeners = new Set<() => void>();
   let queue: QueueService;
   queue = createQueue({
@@ -179,14 +179,18 @@ export function createApp(options: AppOptions = {}) {
   });
 
   const tick = setInterval(() => {
-    if (!queue.reconcile()) return;
-    for (const listener of listeners) {
-      try {
-        listener();
-      } catch (error) {
-        console.error("Failed to push a queue update", error);
+    void queue.reconcile().then((due) => {
+      if (!due) return;
+      for (const listener of listeners) {
+        try {
+          listener();
+        } catch (error) {
+          console.error("Failed to push a queue update", error);
+        }
       }
-    }
+    }).catch((error: unknown) => {
+      console.error("Failed to reconcile the ride timer", error);
+    });
   }, 2000);
   tick.unref?.();
 
@@ -196,19 +200,20 @@ export function createApp(options: AppOptions = {}) {
     const method = req.method || "GET";
     const token = tokenFrom(req);
 
-    if (method === "GET" && url.pathname === "/api/health") {
-      sendJson(res, 200, { ok: true });
+    if (method === "GET" && (url.pathname === "/api/health" || url.pathname === "/health")) {
+      const connected = await db.ping();
+      sendJson(res, connected ? 200 : 503, { ok: connected, database: db.kind });
       return;
     }
 
     if (method === "GET" && url.pathname === "/api/queue") {
-      sendJson(res, 200, queue.publicState());
+      sendJson(res, 200, await queue.publicState());
       return;
     }
 
     if (method === "GET" && url.pathname === "/api/events") {
       const volunteer = url.searchParams.get("channel") === "volunteer";
-      if (volunteer) queue.adminState(token);
+      if (volunteer) await queue.adminState(token);
       const ticket = ticketNumber(url.searchParams.get("ticket"));
       res.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",
@@ -216,8 +221,14 @@ export function createApp(options: AppOptions = {}) {
         Connection: "keep-alive",
       });
       const write = () => {
-        const payload = volunteer ? queue.adminState(token) : queue.guestPayload(ticket);
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        void (async () => {
+          try {
+            const payload = volunteer ? await queue.adminState(token) : await queue.guestPayload(ticket);
+            if (!res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`);
+          } catch (error) {
+            console.error("Failed to push a queue update", error);
+          }
+        })();
       };
       write();
       listeners.add(write);
@@ -255,7 +266,7 @@ export function createApp(options: AppOptions = {}) {
     if (method === "GET" && ticketMatch) {
       const ticket = ticketNumber(ticketMatch[1]);
       if (!ticket) throw new HttpError(404, "We can't find that ticket.");
-      const payload = queue.guestPayload(ticket);
+      const payload = await queue.guestPayload(ticket);
       if (payload.missing) throw new HttpError(404, "We can't find that ticket.");
       sendJson(res, 200, payload);
       return;
@@ -263,7 +274,7 @@ export function createApp(options: AppOptions = {}) {
 
     if (method === "POST" && url.pathname === "/api/tickets") {
       const body = await readJson(req);
-      const payload = queue.signup(body.name, body.size, body.emailOptIn, body.email);
+      const payload = await queue.signup(body.name, body.size, body.emailOptIn, body.email);
       sendJson(res, 201, payload);
       return;
     }
@@ -272,33 +283,33 @@ export function createApp(options: AppOptions = {}) {
     if (method === "POST" && ticketAction) {
       const ticket = ticketNumber(ticketAction[1]);
       if (!ticket) throw new HttpError(404, "We can't find that ticket.");
-      const payload = ticketAction[2] === "leave" ? queue.leave(ticket) : queue.rejoin(ticket);
+      const payload = ticketAction[2] === "leave" ? await queue.leave(ticket) : await queue.rejoin(ticket);
       sendJson(res, 200, payload);
       return;
     }
 
     if (method === "POST" && url.pathname === "/api/admin/login") {
       const body = await readJson(req);
-      const session = queue.login(body.pin, clientIp(req));
+      const session = await queue.login(body.pin, clientIp(req));
       setSessionCookie(req, res, session);
       sendJson(res, 200, { token: session });
       return;
     }
 
     if (method === "POST" && url.pathname === "/api/admin/logout") {
-      queue.logout(token);
+      await queue.logout(token);
       clearSessionCookie(res);
       sendJson(res, 200, { ok: true });
       return;
     }
 
     if (method === "GET" && url.pathname === "/api/admin/state") {
-      sendJson(res, 200, queue.adminState(token));
+      sendJson(res, 200, await queue.adminState(token));
       return;
     }
 
     if (method === "GET" && url.pathname === "/api/admin/emails.csv") {
-      const csv = queue.exportOptInCsv(token);
+      const csv = await queue.exportOptInCsv(token);
       res.writeHead(200, {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": 'attachment; filename="hargis-opt-in-emails.csv"',
@@ -310,24 +321,24 @@ export function createApp(options: AppOptions = {}) {
 
     if (method === "POST" && url.pathname === "/api/admin/walkup") {
       const body = await readJson(req);
-      sendJson(res, 201, queue.walkup(token, body.name, body.size));
+      sendJson(res, 201, await queue.walkup(token, body.name, body.size));
       return;
     }
 
     if (method === "POST" && url.pathname === "/api/admin/load") {
       const body = await readJson(req);
-      sendJson(res, 200, queue.setLoad(token, body.partyIds));
+      sendJson(res, 200, await queue.setLoad(token, body.partyIds));
       return;
     }
 
     if (method === "POST" && url.pathname === "/api/admin/load/auto") {
-      sendJson(res, 200, queue.useSuggestion(token));
+      sendJson(res, 200, await queue.useSuggestion(token));
       return;
     }
 
     if (method === "POST" && url.pathname === "/api/admin/call") {
       const body = await readJson(req);
-      sendJson(res, 200, queue.callNext(token, body.partyIds));
+      sendJson(res, 200, await queue.callNext(token, body.partyIds));
       return;
     }
 
@@ -336,21 +347,21 @@ export function createApp(options: AppOptions = {}) {
       const id = decodeURIComponent(partyAction[1]);
       const action = partyAction[2];
       const state = action === "boarded"
-        ? queue.markBoarded(token, id)
+        ? await queue.markBoarded(token, id)
         : action === "noshow"
-          ? queue.markNoShow(token, id)
-          : queue.restore(token, id);
+          ? await queue.markNoShow(token, id)
+          : await queue.restore(token, id);
       sendJson(res, 200, state);
       return;
     }
 
     if (method === "POST" && url.pathname === "/api/admin/ride/start") {
-      sendJson(res, 200, queue.startRide(token));
+      sendJson(res, 200, await queue.startRide(token));
       return;
     }
 
     if (method === "POST" && url.pathname === "/api/admin/ride/return") {
-      sendJson(res, 200, queue.carriageBack(token));
+      sendJson(res, 200, await queue.carriageBack(token));
       return;
     }
 
@@ -358,7 +369,7 @@ export function createApp(options: AppOptions = {}) {
     if (method === "POST" && queueAction) {
       if (queueAction[1] === "reset") {
         const body = await readJson(req);
-        sendJson(res, 200, queue.reset(token, body.confirm));
+        sendJson(res, 200, await queue.reset(token, body.confirm));
         return;
       }
       const status: QueueStatus = queueAction[1] === "pause"
@@ -366,7 +377,7 @@ export function createApp(options: AppOptions = {}) {
         : queueAction[1] === "close"
           ? "closed"
           : "open";
-      sendJson(res, 200, queue.setQueueStatus(token, status));
+      sendJson(res, 200, await queue.setQueueStatus(token, status));
       return;
     }
 
@@ -429,7 +440,7 @@ export function createApp(options: AppOptions = {}) {
           server.close((error) => (error ? reject(error) : resolve()));
         });
       }
-      db.close();
+      await db.close();
     },
   };
 }

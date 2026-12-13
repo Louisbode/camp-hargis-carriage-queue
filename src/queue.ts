@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import type { PartyRow, QueueDb, RideRow } from "./db.js";
+import type { PartyRow, RideRow } from "./db.js";
+import type { Store } from "./store.js";
 import { HttpError } from "./errors.js";
 import {
   estimateWait,
@@ -34,7 +35,7 @@ interface FailState {
 }
 
 export interface QueueOptions {
-  db: QueueDb;
+  db: Store;
   pin: string;
   now: () => number;
   rideMs: number;
@@ -116,16 +117,16 @@ export function createQueue(options: QueueOptions) {
     options.onChange();
   }
 
-  function waitingRows(): PartyRow[] {
-    return options.db.listByStatus("waiting");
+  async function waitingRows(): Promise<PartyRow[]> {
+    return await options.db.listByStatus("waiting");
   }
 
-  function draftSelection(waiting: PartyRow[]): { mode: DraftMode; ids: string[] } {
-    const mode = options.db.meta("draft_mode") === "manual" ? "manual" : "auto";
+  async function draftSelection(waiting: PartyRow[]): Promise<{ mode: DraftMode; ids: string[] }> {
+    const mode = await options.db.meta("draft_mode") === "manual" ? "manual" : "auto";
     if (mode === "manual") {
       let saved: unknown = [];
       try {
-        saved = JSON.parse(options.db.meta("draft_ids") || "[]");
+        saved = JSON.parse(await options.db.meta("draft_ids") || "[]");
       } catch {
         saved = [];
       }
@@ -182,13 +183,13 @@ export function createQueue(options: QueueOptions) {
     return null;
   }
 
-  function publicState(): PublicState {
-    const status = options.db.queueStatus();
-    const counts = options.db.countWaiting();
-    const ride = options.db.activeRide();
+  async function publicState(): Promise<PublicState> {
+    const status = await options.db.queueStatus();
+    const counts = await options.db.countWaiting();
+    const ride = await options.db.activeRide();
     const cab = carriage(ride);
-    const waiting = waitingRows();
-    const draft = draftSelection(waiting);
+    const waiting = await waitingRows();
+    const draft = await draftSelection(waiting);
     const minutes = rideMinutes();
     const estimates: PublicState["estimates"] = {};
     for (let size = 1; size <= SEAT_CAPACITY; size += 1) {
@@ -214,8 +215,8 @@ export function createQueue(options: QueueOptions) {
       status,
       partiesWaiting: counts.parties,
       ridersWaiting: counts.riders,
-      ridesCompleted: options.db.countCompletedRides(),
-      ridersServed: options.db.ridersServed(),
+      ridesCompleted: await options.db.countCompletedRides(),
+      ridersServed: await options.db.ridersServed(),
       seatCapacity: SEAT_CAPACITY,
       rideMinutes: minutes,
       carriage: {
@@ -230,8 +231,8 @@ export function createQueue(options: QueueOptions) {
     };
   }
 
-  function viewParty(party: PartyRow): PartyView {
-    const status = options.db.queueStatus();
+  async function viewParty(party: PartyRow): Promise<PartyView> {
+    const status = await options.db.queueStatus();
     const stillWithUs = party.status === "waiting" || party.status === "boarding" || party.status === "boarded";
     let banner: string | null = null;
     if (stillWithUs) banner = bannerFor(status, true);
@@ -260,7 +261,7 @@ export function createQueue(options: QueueOptions) {
       };
     }
     if (party.status === "boarded") {
-      const cab = carriage(options.db.activeRide());
+      const cab = carriage(await options.db.activeRide());
       const left = cab.phase === "out" ? cab.remainingMinutes : 0;
       const extra = left > 0 ? ` About ${left} ${minuteWord(left)} left on the ride.` : "";
       return {
@@ -311,9 +312,9 @@ export function createQueue(options: QueueOptions) {
       };
     }
 
-    const waiting = waitingRows();
-    const draft = draftSelection(waiting);
-    const cab = carriage(options.db.activeRide());
+    const waiting = await waitingRows();
+    const draft = await draftSelection(waiting);
+    const cab = carriage(await options.db.activeRide());
     const projected = projectedLoads(waiting, draft.mode, draft.ids);
     const index = loadIndexOf(projected.loads, party.id);
     const selected = projected.nextIds.includes(party.id);
@@ -357,24 +358,24 @@ export function createQueue(options: QueueOptions) {
     };
   }
 
-  function guestPayload(ticket: number | null): GuestPayload {
-    const queue = publicState();
+  async function guestPayload(ticket: number | null): Promise<GuestPayload> {
+    const queue = await publicState();
     if (ticket === null) return { type: "guest", queue, party: null };
-    const party = options.db.partyByTicket(ticket);
+    const party = await options.db.partyByTicket(ticket);
     if (!party) return { type: "guest", queue, party: null, missing: true };
-    return { type: "guest", queue, party: viewParty(party) };
+    return { type: "guest", queue, party: await viewParty(party) };
   }
 
-  function adminState(): AdminState {
-    const queue = publicState();
-    const waiting = waitingRows();
-    const draft = draftSelection(waiting);
-    const ride = options.db.activeRide();
+  async function adminState(): Promise<AdminState> {
+    const queue = await publicState();
+    const waiting = await waitingRows();
+    const draft = await draftSelection(waiting);
+    const ride = await options.db.activeRide();
     const cab = carriage(ride);
     const onRide = ride
-      ? options.db.partiesOnRide(ride.id).filter((party) => party.status === "boarding" || party.status === "boarded")
+      ? (await options.db.partiesOnRide(ride.id)).filter((party) => party.status === "boarding" || party.status === "boarded")
       : [];
-    const skipped = options.db.listByStatus("skipped");
+    const skipped = await options.db.listByStatus("skipped");
     const passed = passedOverParties(waiting, draft.ids).map((party) => ({
       ticket: party.ticket,
       name: party.name,
@@ -440,37 +441,39 @@ export function createQueue(options: QueueOptions) {
     };
   }
 
-  function finishRide(rideId: string): void {
+  async function finishRide(rideId: string): Promise<void> {
     const when = stamp();
-    const parties = options.db.partiesOnRide(rideId);
+    const parties = await options.db.partiesOnRide(rideId);
     const aboard = parties.filter((party) => party.status === "boarded");
-    options.db.updateRide(rideId, {
+    await options.db.updateRide(rideId, {
       status: "completed",
       completed_at: when,
       seat_count: seatsUsed(aboard),
     });
     for (const party of aboard) {
-      options.db.updateParty(party.id, { status: "completed", updated_at: when });
+      await options.db.updateParty(party.id, { status: "completed", updated_at: when });
     }
   }
 
-  function reconcile(): boolean {
-    const ride = options.db.activeRide();
+  async function reconcile(): Promise<boolean> {
+    const ride = await options.db.activeRide();
     if (!ride || ride.status !== "out" || !ride.departed_at) return false;
     if (Date.parse(ride.departed_at) + options.rideMs > options.now()) return false;
-    options.db.transaction(() => finishRide(ride.id));
+    await options.db.transaction(async () => {
+      await finishRide(ride.id);
+    });
     return true;
   }
 
-  function read<T>(fn: () => T): T {
-    if (reconcile()) changed();
+  async function read<T>(fn: () => Promise<T>): Promise<T> {
+    if (await reconcile()) changed();
     return fn();
   }
 
-  function write<T>(fn: () => T): T {
-    const due = reconcile();
+  async function write<T>(fn: () => Promise<T>): Promise<T> {
+    const due = await reconcile();
     try {
-      const result = options.db.transaction(fn);
+      const result = await options.db.transaction(fn);
       changed();
       return result;
     } catch (error) {
@@ -479,8 +482,8 @@ export function createQueue(options: QueueOptions) {
     }
   }
 
-  function requireOpenFor(kind: "guest" | "walkup"): void {
-    const status = options.db.queueStatus();
+  async function requireOpenFor(kind: "guest" | "walkup"): Promise<void> {
+    const status = await options.db.queueStatus();
     if (status === "open") return;
     if (status === "paused" && kind === "walkup") return;
     if (status === "paused") {
@@ -489,15 +492,15 @@ export function createQueue(options: QueueOptions) {
     throw new HttpError(403, "The line is closed for the night.");
   }
 
-  function addParty(
+  async function addParty(
     name: string,
     size: number,
     kind: "guest" | "walkup",
     contact: { emailOptIn: boolean; email: string } = { emailOptIn: false, email: "" },
-  ): PartyRow {
-    requireOpenFor(kind);
+  ): Promise<PartyRow> {
+    await requireOpenFor(kind);
     const when = stamp();
-    const ticket = options.db.nextTicket();
+    const ticket = await options.db.nextTicket();
     const party: PartyRow = {
       id: randomUUID(),
       ticket,
@@ -511,13 +514,13 @@ export function createQueue(options: QueueOptions) {
       email_opt_in: contact.emailOptIn ? 1 : 0,
       email: contact.email,
     };
-    options.db.insertParty(party);
+    await options.db.insertParty(party);
     return party;
   }
 
-  function requireAuth(token: string | null): void {
+  async function requireAuth(token: string | null): Promise<void> {
     if (!token) throw new HttpError(401, "Enter the volunteer PIN.");
-    const session = options.db.session(token);
+    const session = await options.db.session(token);
     if (!session || Date.parse(session.expires_at) <= options.now()) {
       throw new HttpError(401, "That session expired. Enter the PIN again.");
     }
@@ -536,26 +539,26 @@ export function createQueue(options: QueueOptions) {
 
   return {
     reconcile,
-    publicState(): PublicState {
+    async publicState(): Promise<PublicState> {
       return read(publicState);
     },
-    guestPayload(ticket: number | null): GuestPayload {
+    async guestPayload(ticket: number | null): Promise<GuestPayload> {
       return read(() => guestPayload(ticket));
     },
-    adminState(token: string | null): AdminState {
-      requireAuth(token);
+    async adminState(token: string | null): Promise<AdminState> {
+      await requireAuth(token);
       return read(adminState);
     },
-    signup(name: unknown, size: unknown, emailOptIn?: unknown, email?: unknown): GuestPayload {
+    async signup(name: unknown, size: unknown, emailOptIn?: unknown, email?: unknown): Promise<GuestPayload> {
       const clean = cleanName(name);
       const seats = cleanSize(size);
       const contact = cleanOptIn(emailOptIn, email);
-      const party = write(() => addParty(clean, seats, "guest", contact));
+      const party = await write(async () => addParty(clean, seats, "guest", contact));
       return guestPayload(party.ticket);
     },
-    exportOptInCsv(token: string | null): string {
-      requireAuth(token);
-      const parties = read(() => options.db.optedInParties());
+    async exportOptInCsv(token: string | null): Promise<string> {
+      await requireAuth(token);
+      const parties = await read(async () => options.db.optedInParties());
       const lines = ["Name,Email,Party Size,Timestamp"];
       for (const party of parties) {
         lines.push([
@@ -567,39 +570,39 @@ export function createQueue(options: QueueOptions) {
       }
       return `${lines.join("\r\n")}\r\n`;
     },
-    walkup(token: string | null, name: unknown, size: unknown): AdminState {
-      requireAuth(token);
+    async walkup(token: string | null, name: unknown, size: unknown): Promise<AdminState> {
+      await requireAuth(token);
       const clean = cleanName(name);
       const seats = cleanSize(size);
-      write(() => addParty(clean, seats, "walkup"));
+      await write(async () => addParty(clean, seats, "walkup"));
       return adminState();
     },
-    leave(ticket: number): GuestPayload {
-      write(() => {
-        const party = options.db.partyByTicket(ticket);
+    async leave(ticket: number): Promise<GuestPayload> {
+      await write(async () => {
+        const party = await options.db.partyByTicket(ticket);
         if (!party) throw new HttpError(404, "We can't find that ticket.");
         if (party.status !== "waiting") {
           throw new HttpError(409, "Only a waiting party can leave the line.");
         }
-        options.db.updateParty(party.id, { status: "left", updated_at: stamp(), ride_id: null });
+        await options.db.updateParty(party.id, { status: "left", updated_at: stamp(), ride_id: null });
       });
       return guestPayload(ticket);
     },
-    rejoin(ticket: number): GuestPayload {
-      write(() => {
-        const status = options.db.queueStatus();
+    async rejoin(ticket: number): Promise<GuestPayload> {
+      await write(async () => {
+        const status = await options.db.queueStatus();
         if (status === "closed") throw new HttpError(403, "The line is closed for the night.");
-        const party = options.db.partyByTicket(ticket);
+        const party = await options.db.partyByTicket(ticket);
         if (!party) throw new HttpError(404, "We can't find that ticket.");
         if (party.status !== "left" && party.status !== "skipped") {
           throw new HttpError(409, "This ticket is already in the queue.");
         }
-        const sortKey = options.db.maxSortKey() + 1;
-        options.db.updateParty(party.id, { status: "waiting", sort_key: sortKey, updated_at: stamp(), ride_id: null });
+        const sortKey = await options.db.maxSortKey() + 1;
+        await options.db.updateParty(party.id, { status: "waiting", sort_key: sortKey, updated_at: stamp(), ride_id: null });
       });
       return guestPayload(ticket);
     },
-    login(pinAttempt: unknown, ip: string): string {
+    async login(pinAttempt: unknown, ip: string): Promise<string> {
       const now = options.now();
       const state = fails.get(ip);
       if (state && state.lockedUntil > now) {
@@ -619,24 +622,24 @@ export function createQueue(options: QueueOptions) {
       fails.delete(ip);
       const token = randomBytes(32).toString("hex");
       const created = stamp();
-      options.db.deleteExpiredSessions(created);
-      options.db.insertSession({
+      await options.db.deleteExpiredSessions(created);
+      await options.db.insertSession({
         token,
         created_at: created,
         expires_at: new Date(now + SESSION_MS).toISOString(),
       });
       return token;
     },
-    logout(token: string | null): void {
-      if (token) options.db.deleteSession(token);
+    async logout(token: string | null): Promise<void> {
+      if (token) await options.db.deleteSession(token);
     },
-    setLoad(token: string | null, ids: unknown): AdminState {
-      requireAuth(token);
+    async setLoad(token: string | null, ids: unknown): Promise<AdminState> {
+      await requireAuth(token);
       if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
         throw new HttpError(400, "Choose parties from the waiting line.");
       }
-      write(() => {
-        const waiting = waitingRows();
+      await write(async () => {
+        const waiting = await waitingRows();
         const unique = [...new Set(ids as string[])];
         const chosen = unique.map((id) => {
           const party = waiting.find((item) => item.id === id);
@@ -647,37 +650,37 @@ export function createQueue(options: QueueOptions) {
           throw new HttpError(400, "That is more than 6 seats. Remove someone or split the load.");
         }
         if (chosen.length === 0) {
-          options.db.setMeta("draft_mode", "auto");
-          options.db.setMeta("draft_ids", "[]");
+          await options.db.setMeta("draft_mode", "auto");
+          await options.db.setMeta("draft_ids", "[]");
           return;
         }
-        options.db.setMeta("draft_mode", "manual");
-        options.db.setMeta("draft_ids", JSON.stringify(chosen.map((party) => party.id)));
+        await options.db.setMeta("draft_mode", "manual");
+        await options.db.setMeta("draft_ids", JSON.stringify(chosen.map((party) => party.id)));
       });
       return adminState();
     },
-    useSuggestion(token: string | null): AdminState {
-      requireAuth(token);
-      write(() => {
-        options.db.setMeta("draft_mode", "auto");
-        options.db.setMeta("draft_ids", "[]");
+    async useSuggestion(token: string | null): Promise<AdminState> {
+      await requireAuth(token);
+      await write(async () => {
+        await options.db.setMeta("draft_mode", "auto");
+        await options.db.setMeta("draft_ids", "[]");
       });
       return adminState();
     },
-    callNext(token: string | null, expectedIds: unknown): AdminState {
-      requireAuth(token);
-      write(() => {
-        const ride = options.db.activeRide();
+    async callNext(token: string | null, expectedIds: unknown): Promise<AdminState> {
+      await requireAuth(token);
+      await write(async () => {
+        const ride = await options.db.activeRide();
         if (ride?.status === "out") throw new HttpError(409, "The carriage is still out.");
         if (ride?.status === "boarding") throw new HttpError(409, "A ride is already boarding.");
-        const waiting = waitingRows();
-        const draft = draftSelection(waiting);
+        const waiting = await waitingRows();
+        const draft = await draftSelection(waiting);
         if (draft.ids.length === 0) throw new HttpError(400, "Add at least one party to this ride.");
         assertPartyIds(expectedIds, draft.ids);
         const chosen = waiting.filter((party) => draft.ids.includes(party.id));
         const rideId = randomUUID();
         const when = stamp();
-        options.db.insertRide({
+        await options.db.insertRide({
           id: rideId,
           status: "boarding",
           created_at: when,
@@ -686,29 +689,29 @@ export function createQueue(options: QueueOptions) {
           seat_count: seatsUsed(chosen),
         });
         for (const party of chosen) {
-          options.db.updateParty(party.id, { status: "boarding", ride_id: rideId, updated_at: when });
+          await options.db.updateParty(party.id, { status: "boarding", ride_id: rideId, updated_at: when });
         }
-        options.db.setMeta("draft_mode", "auto");
-        options.db.setMeta("draft_ids", "[]");
+        await options.db.setMeta("draft_mode", "auto");
+        await options.db.setMeta("draft_ids", "[]");
       });
       return adminState();
     },
-    markBoarded(token: string | null, id: string): AdminState {
-      requireAuth(token);
-      write(() => {
-        const party = options.db.partyById(id);
+    async markBoarded(token: string | null, id: string): Promise<AdminState> {
+      await requireAuth(token);
+      await write(async () => {
+        const party = await options.db.partyById(id);
         if (!party || party.status !== "boarding") {
           throw new HttpError(409, "That party is not boarding.");
         }
-        options.db.updateParty(party.id, { status: "boarded", updated_at: stamp() });
+        await options.db.updateParty(party.id, { status: "boarded", updated_at: stamp() });
       });
       return adminState();
     },
-    markNoShow(token: string | null, id: string): AdminState {
-      requireAuth(token);
-      write(() => {
-        const party = options.db.partyById(id);
-        const ride = party?.ride_id ? options.db.rideById(party.ride_id) : null;
+    async markNoShow(token: string | null, id: string): Promise<AdminState> {
+      await requireAuth(token);
+      await write(async () => {
+        const party = await options.db.partyById(id);
+        const ride = party?.ride_id ? await options.db.rideById(party.ride_id) : null;
         if (!party || !ride || ride.status !== "boarding") {
           throw new HttpError(409, "That party is not at the carriage.");
         }
@@ -716,24 +719,24 @@ export function createQueue(options: QueueOptions) {
           throw new HttpError(409, "That party is not at the carriage.");
         }
         const when = stamp();
-        options.db.updateParty(party.id, { status: "skipped", updated_at: when, ride_id: null });
-        const rest = options.db.partiesOnRide(ride.id).filter((item) => item.status === "boarding" || item.status === "boarded");
+        await options.db.updateParty(party.id, { status: "skipped", updated_at: when, ride_id: null });
+        const rest = (await options.db.partiesOnRide(ride.id)).filter((item) => item.status === "boarding" || item.status === "boarded");
         if (rest.length === 0) {
-          options.db.updateRide(ride.id, { status: "cancelled", completed_at: when, seat_count: 0 });
+          await options.db.updateRide(ride.id, { status: "cancelled", completed_at: when, seat_count: 0 });
         }
       });
       return adminState();
     },
-    restore(token: string | null, id: string): AdminState {
-      requireAuth(token);
-      write(() => {
-        const party = options.db.partyById(id);
+    async restore(token: string | null, id: string): Promise<AdminState> {
+      await requireAuth(token);
+      await write(async () => {
+        const party = await options.db.partyById(id);
         if (!party || party.status !== "skipped") {
           throw new HttpError(409, "Only a skipped party can be restored to the front.");
         }
-        const min = options.db.minWaitingSortKey();
+        const min = await options.db.minWaitingSortKey();
         const sortKey = min === null ? party.sort_key : min - 1;
-        options.db.updateParty(party.id, {
+        await options.db.updateParty(party.id, {
           status: "waiting",
           sort_key: sortKey,
           updated_at: stamp(),
@@ -742,21 +745,21 @@ export function createQueue(options: QueueOptions) {
       });
       return adminState();
     },
-    startRide(token: string | null): AdminState {
-      requireAuth(token);
-      write(() => {
-        const ride = options.db.activeRide();
+    async startRide(token: string | null): Promise<AdminState> {
+      await requireAuth(token);
+      await write(async () => {
+        const ride = await options.db.activeRide();
         if (!ride || ride.status !== "boarding") {
           throw new HttpError(409, "Call a ride before starting the timer.");
         }
-        const parties = options.db.partiesOnRide(ride.id);
+        const parties = await options.db.partiesOnRide(ride.id);
         const still = parties.filter((party) => party.status === "boarding");
         const aboard = parties.filter((party) => party.status === "boarded");
         if (still.length > 0) {
           throw new HttpError(400, "Mark each party boarded or no-show before the carriage leaves.");
         }
         if (aboard.length === 0) throw new HttpError(400, "Nobody is aboard.");
-        options.db.updateRide(ride.id, {
+        await options.db.updateRide(ride.id, {
           status: "out",
           departed_at: stamp(),
           seat_count: seatsUsed(aboard),
@@ -764,33 +767,33 @@ export function createQueue(options: QueueOptions) {
       });
       return adminState();
     },
-    carriageBack(token: string | null): AdminState {
-      requireAuth(token);
-      write(() => {
-        const ride = options.db.activeRide();
+    async carriageBack(token: string | null): Promise<AdminState> {
+      await requireAuth(token);
+      await write(async () => {
+        const ride = await options.db.activeRide();
         if (!ride) throw new HttpError(409, "The carriage is already here.");
         if (ride.status === "boarding") {
           throw new HttpError(409, "Start the ride before marking the carriage back.");
         }
-        finishRide(ride.id);
+        await finishRide(ride.id);
       });
       return adminState();
     },
-    setQueueStatus(token: string | null, status: QueueStatus): AdminState {
-      requireAuth(token);
-      write(() => {
-        const current = options.db.queueStatus();
+    async setQueueStatus(token: string | null, status: QueueStatus): Promise<AdminState> {
+      await requireAuth(token);
+      await write(async () => {
+        const current = await options.db.queueStatus();
         if (status === "paused" && current === "closed") {
           throw new HttpError(409, "Reopen the line before pausing it.");
         }
-        options.db.setMeta("queue_status", status);
+        await options.db.setMeta("queue_status", status);
       });
       return adminState();
     },
-    reset(token: string | null, confirm: unknown): AdminState {
-      requireAuth(token);
+    async reset(token: string | null, confirm: unknown): Promise<AdminState> {
+      await requireAuth(token);
       if (confirm !== true) throw new HttpError(400, "Confirm the reset to clear the queue.");
-      write(() => options.db.resetQueue());
+      await write(async () => options.db.resetQueue());
       return adminState();
     },
   };

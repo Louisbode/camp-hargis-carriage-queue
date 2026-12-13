@@ -20,7 +20,7 @@ interface Fixture {
 
 async function withApp(fn: (fixture: Fixture) => Promise<void>): Promise<void> {
   let now = Date.parse("2026-12-19T23:00:00.000Z");
-  const app = createApp({
+  const app = await createApp({
     dbPath: ":memory:",
     pin: "1225",
     now: () => now,
