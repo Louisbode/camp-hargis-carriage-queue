@@ -63,7 +63,7 @@ With `DATABASE_URL`, the app uses PostgreSQL (`pg`, pool of 5) and creates the t
 
 ## Render
 
-`render.yaml` is a free web service plus a free Postgres database in Oregon. Sync the blueprint from the repo. Render wires `DATABASE_URL` from the database’s internal connection string.
+`render.yaml` is a free web service plus a free Postgres database in Ohio, the closest Render region to Camp Hargis in Alabama. Sync the blueprint from the repo. Render wires `DATABASE_URL` from the database’s internal connection string.
 
 | Setting | Value |
 | --- | --- |

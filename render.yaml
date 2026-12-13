@@ -5,14 +5,14 @@
 databases:
   - name: camp-hargis-carriage-db
     plan: free
-    region: oregon
+    region: ohio
 
 services:
   - type: web
     name: camp-hargis-carriage-queue
     runtime: node
     plan: free
-    region: oregon
+    region: ohio
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
