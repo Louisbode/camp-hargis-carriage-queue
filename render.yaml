@@ -1,0 +1,22 @@
+# Camp Hargis Christmas Carriage Ride queue.
+# Free web service: spins down after about 15 minutes without traffic,
+# and the disk is ephemeral. Do not restart the service during the event
+# or the SQLite queue file is lost. See README.
+services:
+  - type: web
+    name: camp-hargis-carriage-queue
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: VOLUNTEER_PIN
+        sync: false
+      - key: DB_PATH
+        value: data/queue.sqlite
+      - key: RIDE_MINUTES
+        value: "10"

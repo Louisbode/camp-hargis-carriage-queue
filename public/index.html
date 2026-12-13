@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1210">
+  <title>Camp Hargis Christmas Carriage Ride</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="night">
+  <div class="wrap">
+    <header class="top">
+      <p class="eyebrow">Camp Hargis Christian Camp</p>
+      <h1>Christmas Carriage Ride</h1>
+      <p class="when">Saturday, December 19, 2026</p>
+      <div class="status-row">
+        <span class="badge open" id="badge">Open</span>
+        <p class="headline" id="headline">Checking the line…</p>
+      </div>
+      <p class="banner" id="banner" hidden></p>
+    </header>
+
+    <section id="signup">
+      <form id="join" novalidate>
+        <label class="field" for="name">Family or group name
+          <input id="name" name="name" type="text" maxlength="40" placeholder="Bode Family" autocomplete="name" enterkeyhint="next">
+        </label>
+        <fieldset>
+          <legend>Party size</legend>
+          <div class="sizes" id="sizes">
+            <button type="button" class="size-btn" data-size="1">1</button>
+            <button type="button" class="size-btn" data-size="2">2</button>
+            <button type="button" class="size-btn" data-size="3">3</button>
+            <button type="button" class="size-btn" data-size="4">4</button>
+            <button type="button" class="size-btn" data-size="5">5</button>
+            <button type="button" class="size-btn" data-size="6">6</button>
+          </div>
+          <p class="note">More than 6 riders? Split into two smaller parties and join twice. Each ride holds 6.</p>
+        </fieldset>
+        <label class="check" for="opt-in">
+          <input id="opt-in" name="emailOptIn" type="checkbox">
+          <span>Would you like to receive emails about Hargis Christian Camp and updates?</span>
+        </label>
+        <div class="email-reveal" id="email-reveal">
+          <div class="email-inner">
+            <label class="field" for="email">Email address <span class="optional">optional</span>
+              <input id="email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="you@example.com" spellcheck="false" disabled>
+            </label>
+          </div>
+        </div>
+        <p class="estimate" id="join-estimate">Choose how many riders to see the wait.</p>
+        <button class="btn btn-primary" id="join-btn" type="submit" disabled>Join the line</button>
+        <p class="form-error" id="join-error" hidden></p>
+      </form>
+      <button class="texty" id="have-ticket" type="button">Already have a ticket?</button>
+      <form id="lookup" hidden>
+        <label class="field" for="lookup-num">Ticket number
+          <input id="lookup-num" inputmode="numeric" autocomplete="off" placeholder="12" maxlength="6">
+        </label>
+        <button class="btn btn-primary" id="lookup-go" type="submit">Find my spot</button>
+        <p class="form-error" id="lookup-error" hidden></p>
+      </form>
+      <details class="how">
+        <summary>How the line works</summary>
+        <p>One carriage, six seats, about ten minutes. We may pair your family with another small party so the seats fill up. No app and no account — keep this page open and it will tell you when to walk over.</p>
+      </details>
+    </section>
+
+    <section id="status" hidden>
+      <p class="kicker" id="kicker">In line</p>
+      <p class="ticket" id="ticket-num">#1</p>
+      <h2 id="party-name"></h2>
+      <p class="party-size" id="party-size"></p>
+      <div class="message">
+        <h3 id="status-title"></h3>
+        <p id="status-body"></p>
+      </div>
+      <label class="switch" id="sound-row">
+        <input id="sound" type="checkbox">
+        <span>Soft chime when it’s our turn</span>
+      </label>
+      <div id="leave-row">
+        <button class="btn btn-ghost" id="leave" type="button">Leave the line</button>
+      </div>
+      <div id="leave-confirm" hidden>
+        <p>Leave the line? This gives up your spot.</p>
+        <div class="pair">
+          <button class="btn btn-primary" id="stay" type="button">Stay in line</button>
+          <button class="btn btn-danger" id="leave-yes" type="button">Yes, leave</button>
+        </div>
+      </div>
+      <div id="rejoin-row" hidden>
+        <button class="btn btn-primary" id="rejoin" type="button">Rejoin at the back</button>
+      </div>
+      <button class="texty" id="not-us" type="button">This isn’t our ticket on this phone</button>
+      <p class="fine">That only clears this phone. The ticket stays in the line.</p>
+      <p class="form-error" id="status-error" hidden></p>
+    </section>
+
+    <p class="conn" id="conn"><span class="dot" id="dot"></span> <span id="conn-text">Connecting…</span></p>
+  </div>
+  <noscript><p class="note">This page needs JavaScript so the line can update while you wait.</p></noscript>
+  <script type="module" src="/js/client/guest.js"></script>
+</body>
+</html>

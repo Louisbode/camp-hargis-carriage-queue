@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Printable sign · Camp Hargis Carriage Ride</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="poster">
+  <div class="toolbar no-print">
+    <label class="field grow" for="sign-url">Guest link for this sign
+      <input id="sign-url" type="url" inputmode="url" autocomplete="off">
+    </label>
+    <button class="btn btn-primary shrink" id="print-sign" type="button">Print sign</button>
+    <p class="form-error" id="sign-error" hidden></p>
+  </div>
+  <article class="sheet">
+    <p class="poster-kicker">Camp Hargis Christian Camp</p>
+    <h1>Christmas Carriage Ride</h1>
+    <p class="poster-when">Saturday, December 19, 2026</p>
+    <img id="qr" alt="QR code for the guest line" width="320" height="320">
+    <p class="poster-url" id="printed-url"></p>
+    <ol class="steps">
+      <li>Point your phone camera at the code.</li>
+      <li>Enter your family name and how many riders.</li>
+      <li>Keep that page open. It will tell you when to walk over.</li>
+    </ol>
+    <p class="poster-foot">No app to download. No account. One carriage, six seats.</p>
+  </article>
+  <script type="module" src="/js/client/sign.js"></script>
+</body>
+</html>

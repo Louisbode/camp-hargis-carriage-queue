@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1210">
+  <title>Volunteer · Carriage Queue</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="night volunteer">
+  <div class="wrap wide">
+    <section id="pin-screen">
+      <p class="eyebrow">Camp Hargis Christian Camp</p>
+      <h1>Volunteer queue</h1>
+      <p class="when">Saturday, December 19, 2026 · 1 carriage · 6 seats · 10-minute rides</p>
+      <form id="pin-form">
+        <label class="field" for="pin">Enter the volunteer PIN
+          <input id="pin" type="password" inputmode="numeric" autocomplete="off" minlength="4" maxlength="12" enterkeyhint="go">
+        </label>
+        <button class="btn btn-primary" type="submit">Unlock queue</button>
+        <p class="form-error" id="pin-error" hidden></p>
+      </form>
+    </section>
+
+    <section id="dash" hidden>
+      <header class="top compact">
+        <div class="top-row">
+          <div>
+            <p class="eyebrow">Volunteer</p>
+            <h1>Carriage line</h1>
+          </div>
+          <span class="badge open" id="badge">Open</span>
+        </div>
+        <p class="when">1 carriage · 6 seats · 10-minute rides. Pair smaller parties so the carriage leaves full.</p>
+      </header>
+
+      <div class="stats">
+        <p class="stat"><b id="stat-served">0</b><span>Riders served</span></p>
+        <p class="stat"><b id="stat-rides">0</b><span>Rides done</span></p>
+        <p class="stat"><b id="stat-parties">0</b><span>Parties waiting</span></p>
+        <p class="stat"><b id="stat-riders">0</b><span>Riders waiting</span></p>
+      </div>
+
+      <div class="controls">
+        <button class="btn btn-ghost" id="btn-flow" type="button">Pause queue</button>
+        <button class="btn btn-ghost" id="btn-close" type="button">Close for the night</button>
+        <button class="btn btn-ghost" id="btn-walkup" type="button">Add walk-up</button>
+        <button class="btn btn-ghost" id="btn-reset" type="button">Reset queue</button>
+        <a class="btn btn-ghost wide" id="btn-export" href="/api/admin/emails.csv">Export Opted-In Emails (CSV)</a>
+        <button class="texty" id="btn-lock" type="button">Lock this phone</button>
+      </div>
+
+      <form id="walkup-panel" class="panel" hidden>
+        <h2>Add a walk-up</h2>
+        <label class="field" for="walkup-name">Family or group name
+          <input id="walkup-name" maxlength="40" placeholder="Bode Family" autocomplete="off">
+        </label>
+        <div class="sizes" id="walkup-sizes">
+          <button type="button" class="size-btn" data-size="1">1</button>
+          <button type="button" class="size-btn" data-size="2">2</button>
+          <button type="button" class="size-btn" data-size="3">3</button>
+          <button type="button" class="size-btn" data-size="4">4</button>
+          <button type="button" class="size-btn" data-size="5">5</button>
+          <button type="button" class="size-btn" data-size="6">6</button>
+        </div>
+        <div class="pair">
+          <button class="btn btn-ghost" id="walkup-cancel" type="button">Cancel</button>
+          <button class="btn btn-primary" id="walkup-add" type="submit">Add to the line</button>
+        </div>
+        <p class="form-error" id="walkup-error" hidden></p>
+      </form>
+
+      <div id="close-panel" class="panel" hidden>
+        <h2>Close the line?</h2>
+        <p>New families can’t join. People already waiting keep their spot, and you can still load the carriage.</p>
+        <div class="pair">
+          <button class="btn btn-primary" id="close-no" type="button">Keep it open</button>
+          <button class="btn btn-danger" id="close-yes" type="button">Close for the night</button>
+        </div>
+      </div>
+
+      <div id="reset-panel" class="panel" hidden>
+        <h2>Erase tonight’s line?</h2>
+        <p>This clears every ticket and ride. Opted-in emails are erased too. Export the email list first if you still need it.</p>
+        <div class="pair">
+          <button class="btn btn-primary" id="reset-no" type="button">Keep the queue</button>
+          <button class="btn btn-danger" id="reset-yes" type="button">Yes, erase everything</button>
+        </div>
+      </div>
+
+      <p class="form-error" id="action-error" hidden></p>
+      <div id="stage"></div>
+      <p class="conn" id="conn"><span class="dot" id="dot"></span> <span id="conn-text">Connecting…</span></p>
+    </section>
+  </div>
+  <script type="module" src="/js/client/volunteer.js"></script>
+</body>
+</html>
